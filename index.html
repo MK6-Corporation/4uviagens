@@ -189,6 +189,7 @@ h1 .w{display:inline-block;opacity:0;transform:translateY(.45em);animation:sobe 
 .m-close:hover{border-color:var(--ouro);color:var(--ouro)}
 .m-info{overflow-y:auto;border-right:1px solid var(--linha);background:var(--noite);scrollbar-width:thin}
 .m-form{overflow-y:auto;display:flex;flex-direction:column}
+.m-info,.m-form{max-height:calc(100vh - 58px)}
 .mi-gal{display:grid;gap:6px;grid-template-columns:2fr 1fr}
 .mi-gal figure{position:relative;margin:0;overflow:hidden;min-height:120px}
 .mi-gal figure:first-child{grid-row:span 2;min-height:250px}
@@ -258,7 +259,7 @@ h1 .w{display:inline-block;opacity:0;transform:translateY(.45em);animation:sobe 
 .stepper button:hover{border-color:var(--ouro);background:rgba(212,175,90,.08)}
 .stepper output{font-family:var(--serif);font-size:3.6rem;min-width:2ch;text-align:center;line-height:1}
 .err{color:var(--erro);font-size:.9rem;min-height:1.4em;margin:12px 0 0}
-.f-nav{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 26px 22px}
+.f-nav{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 26px 22px;position:sticky;bottom:0;z-index:3;background:var(--noite-2);box-shadow:0 -14px 22px -14px rgba(0,0,0,.55)}
 .pass-foot{display:flex;align-items:center;gap:8px;padding:14px 26px;border-top:1px solid var(--linha);font-size:.8rem;color:var(--muted-2)}
 .pass-foot svg{width:14px;height:14px;flex:0 0 auto}
 .barcode{margin-left:auto;height:18px;width:84px;flex:0 0 auto;opacity:.5;background:repeating-linear-gradient(90deg,var(--marfim-txt) 0 1px,transparent 1px 3px,var(--marfim-txt) 3px 5px,transparent 5px 6px,var(--marfim-txt) 6px 7px,transparent 7px 10px)}
@@ -355,12 +356,15 @@ footer small{opacity:.75}
   /* modal vira tela cheia com rolagem única */
   .modal{padding:0}
   .m-panel{grid-template-columns:1fr;max-height:none;height:100%;border-radius:0;border:0;overflow-y:auto;display:block}
-  .m-info,.m-form{overflow:visible}
+  .m-info,.m-form{overflow:visible;max-height:none}
   .m-info{border-right:0;border-bottom:1px solid var(--linha)}
   .mi-gal figure:first-child{min-height:200px}
   .mi-body{padding:20px 20px 8px}
   .mi-body h2{font-size:1.6rem}
   .m-close{position:fixed}
+  /* Avançar sempre visível no celular: barra fixa no rodapé da tela */
+  .m-panel{animation:fade .3s ease both;padding-bottom:84px}
+  .f-nav{position:fixed;left:0;right:0;bottom:0;z-index:6;padding:12px 18px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--linha)}
   .f-body{min-height:0}
 }
 @media(max-width:720px){
@@ -373,7 +377,7 @@ footer small{opacity:.75}
   .sub{font-size:1.02rem}
   .ofertas{grid-template-columns:1fr;gap:16px}
   .ocard h2{font-size:1.5rem}
-  .f-body{padding:22px 18px 4px}.f-nav{padding:6px 18px 20px}.pass-head{padding:18px 64px 16px 18px}.pass-foot{padding:12px 18px}
+  .f-body{padding:22px 18px 4px}.pass-head{padding:18px 64px 16px 18px}.pass-foot{padding:12px 18px}
   .f-body h4{font-size:1.4rem}
   .btn{padding:14px 20px}
   section.block{padding:72px 0}
@@ -1102,18 +1106,39 @@ function classify(a){
   return 'MORNO';
 }
 
-/* ---------- envio para a planilha ---------- */
+/* ---------- envio para a planilha ----------
+   O lead entra numa fila no navegador ANTES do envio e só sai dela quando a planilha
+   confirma ({"ok":true}). O Apps Script do Google às vezes trava uma requisição por minutos;
+   nesse caso o lead é reenviado sozinho: a cada 20 s com a página aberta, na próxima visita
+   e ao fechar a aba (sendBeacon). O Apps Script ignora protocolo repetido, então reenviar nunca duplica linha. */
+var FILA='4u_leads_pendentes';
+function fila(){ return store(FILA)||[]; }
+function enfileira(l){ var p=fila().filter(function(x){return x.id!==l.id}); p.push(l); store(FILA,p); }
+function confirma(id){ store(FILA, fila().filter(function(x){return x.id!==id})); }
 function post(lead){
   if(!CONFIG.LEAD_ENDPOINT || !window.fetch) return Promise.reject(new Error('sem endpoint'));
-  return fetch(CONFIG.LEAD_ENDPOINT,{method:'POST',mode:'no-cors',keepalive:true,headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(lead)});
+  var ac = window.AbortController ? new AbortController() : null;
+  var to = setTimeout(function(){ if(ac) ac.abort(); }, 12000);   // trava → desiste desta tentativa; a fila tenta de novo em 20 s
+  return fetch(CONFIG.LEAD_ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(lead),redirect:'follow',signal:ac?ac.signal:undefined})
+    .then(function(r){ return r.json(); })
+    .then(function(j){ clearTimeout(to); if(!j || !j.ok) throw new Error((j&&j.erro)||'resposta inválida'); confirma(lead.id); return j; },
+          function(e){ clearTimeout(to); throw e; });
 }
+var enviandoFila=false;
 function flush(){
-  var pend=store('4u_leads_pendentes')||[]; if(!pend.length || !CONFIG.LEAD_ENDPOINT) return;
-  var rest=[], chain=Promise.resolve();
-  pend.forEach(function(l){ chain=chain.then(function(){ return post(l).catch(function(){ rest.push(l); }); }); });
-  chain.then(function(){ store('4u_leads_pendentes',rest); });
+  var pend=fila(); if(!pend.length || !CONFIG.LEAD_ENDPOINT || enviandoFila) return;
+  enviandoFila=true;
+  var chain=Promise.resolve();
+  pend.forEach(function(l){ chain=chain.then(function(){ return post(l).catch(function(){}); }); });
+  chain.then(function(){ enviandoFila=false; });
 }
 flush(); window.addEventListener('online',flush);
+setInterval(function(){ if(fila().length) flush(); }, 20000);
+// ao sair da página com lead ainda não confirmado: última tentativa que o navegador entrega mesmo com a aba fechando
+window.addEventListener('pagehide',function(){
+  if(!CONFIG.LEAD_ENDPOINT || !navigator.sendBeacon) return;
+  fila().forEach(function(l){ try{ navigator.sendBeacon(CONFIG.LEAD_ENDPOINT, new Blob([JSON.stringify(l)],{type:'text/plain;charset=utf-8'})); }catch(e){} });
+});
 
 function finish(){
   enviando=true; bNext.disabled=true; bNext.textContent='Enviando…';
@@ -1137,11 +1162,10 @@ function finish(){
     pagina: location.href.split('#')[0],
     hp: $('#hp').value
   };
+  enfileira(lead);                       // fica guardado até a planilha confirmar
   var done=function(){ success(lead); };
-  var t=setTimeout(done,4000);
-  post(lead).catch(function(){
-    var pend=store('4u_leads_pendentes')||[]; pend.push(lead); store('4u_leads_pendentes',pend);
-  }).then(function(){ clearTimeout(t); done(); });
+  var t=setTimeout(done,8000);           // não prende a pessoa: segue para o WhatsApp e o reenvio continua em segundo plano
+  post(lead).catch(function(){}).then(function(){ clearTimeout(t); done(); });
   track('Lead','generate_lead',{oferta:lead.oferta_id,classificacao:cls});
 }
 
