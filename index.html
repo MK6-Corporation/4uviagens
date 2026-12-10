@@ -217,6 +217,7 @@ h1 .w{display:inline-block;opacity:0;transform:translateY(.45em);animation:sobe 
 .preco small{width:100%;font-family:var(--mono);font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted-2)}
 .preco strong{font-family:var(--serif);font-weight:500;font-size:2.1rem;color:var(--ouro-2)}
 .preco span{color:var(--muted)}
+.preco .apd{font-style:normal;font-size:1rem;color:var(--muted);margin-right:-4px}
 .aviso{font-size:.8rem;color:var(--muted-2);margin:12px 0 0;line-height:1.5}
 .mi-steps{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:12px}
 .mi-steps li{display:flex;gap:12px;color:var(--muted)}
@@ -414,6 +415,8 @@ footer small{opacity:.75}
 </style>
 </head>
 <body>
+<!-- Meta Pixel (sem JavaScript); o script fica no bloco "tracking", com o ID em CONFIG.META_PIXEL_ID -->
+<noscript><img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=2172752973217784&amp;ev=PageView&amp;noscript=1"></noscript>
 <a class="skip" href="#ofertas">Ir para as ofertas</a>
 
 <header class="band">
@@ -555,7 +558,7 @@ var CONFIG = {
   WHATSAPP: '551123395841', // atendimento 4U: (11) 2339-5841
   // URL do Web App do Google Apps Script (ver LEIA-ME.md). Vazio = só guarda no navegador.
   LEAD_ENDPOINT: 'https://script.google.com/macros/s/AKfycbwj-lZqt7rWf17_2M0s2YryqKu-RUUCWmEIgooyVqsg_lPwtk1JVctfNjW_1CkLEZmgxg/exec', // Apps Script → planilha "Leads 4U", aba Leads LP
-  META_PIXEL_ID: '', // [[PENDENTE]] opcional
+  META_PIXEL_ID: '2172752973217784', // Meta Pixel da 4U (03/12/2026)
   GA4_ID: ''         // [[PENDENTE]] opcional. Ex.: 'G-XXXXXXX'
 };
 
@@ -686,8 +689,10 @@ var $$ = function(s,c){return Array.prototype.slice.call((c||document).querySele
 var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function store(k,v){try{ if(v===undefined) return JSON.parse(localStorage.getItem(k)||'null'); localStorage.setItem(k,JSON.stringify(v)); }catch(e){return null}}
+/* Meta: eventos padrão vão com fbq('track'); os nossos (EtapaFormulario, FechouFormulario) com fbq('trackCustom') */
+var FB_PADRAO=/^(PageView|ViewContent|InitiateCheckout|Lead|Contact)$/;
 function track(meta, ga, params){
-  try{ if(window.fbq && meta) fbq('track', meta, params||{}); }catch(e){}
+  try{ if(window.fbq && meta) fbq(FB_PADRAO.test(meta)?'track':'trackCustom', meta, params||{}); }catch(e){}
   try{ if(window.gtag && ga) gtag('event', ga, params||{}); }catch(e){}
   try{ (window.dataLayer=window.dataLayer||[]).push(Object.assign({event:ga},params||{})); }catch(e){}
 }
@@ -702,6 +707,7 @@ $('#ano').textContent = new Date().getFullYear();
 /* ---------- tracking (só carrega com IDs configurados) ---------- */
 if(CONFIG.META_PIXEL_ID){
   !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
+  fbq.disablePushState = true; // PageView só na entrada; abrir/fechar oferta já é medido por ViewContent/FechouFormulario
   fbq('init', CONFIG.META_PIXEL_ID); fbq('track','PageView');
 }
 if(CONFIG.GA4_ID){
@@ -710,6 +716,8 @@ if(CONFIG.GA4_ID){
 }
 
 var params0 = new URLSearchParams(location.search); // UTMs da chegada
+/* parâmetros comuns dos eventos: qual oferta (id e nome) e o tipo */
+function evp(o,extra){ var p={oferta:o?o.id:'', content_name:o?o.titulo:'', content_category:(o&&o.id===SOB_MEDIDA.id)?'Viagem sob medida':'Pacote'}; for(var k in (extra||{})) p[k]=extra[k]; return p; }
 function findOffer(id){
   id=(id||'').toLowerCase(); if(id===SOB_MEDIDA.id) return SOB_MEDIDA;
   for(var i=0;i<OFERTAS.length;i++) if(OFERTAS[i].id.toLowerCase()===id) return OFERTAS[i];
@@ -905,7 +913,7 @@ function optLabel(key,v){var o=Q[key].opts||[]; for(var i=0;i<o.length;i++) if(o
 /* painel de detalhes do pacote (lado esquerdo do formulário) */
 function renderInfo(){
   var o=oferta, h='', imgs=(o.imagens||[]).slice(0,3);
-  if(imgs.length) h+='<div class="mi-gal">'+imgs.map(function(m,i){return '<figure><img src="'+esc(m.src)+'" alt="'+esc(m.legenda||o.titulo)+'" width="900" height="600"'+(m.credito?' title="Foto: '+esc(m.credito)+'"':'')+'>'+(m.legenda?'<figcaption>'+esc(m.legenda)+'</figcaption>':'')+'</figure>'}).join('')+'</div>';
+  if(imgs.length) h+='<div class="mi-gal">'+imgs.map(function(m,i){return '<figure><img src="'+esc(m.src)+'" alt="'+esc(m.legenda||o.titulo)+'" width="900" height="600"'+(m.credito?' title="Foto: '+esc(m.credito)+'"':'')+'></figure>'}).join('')+'</div>';
   h+='<div class="mi-body">';
   h+='<p class="kicker"><i></i>'+esc(o.etiqueta||(sob?'Roteiro personalizado':'Oferta'))+'</p>';
   h+='<h2 id="mTitle">'+esc(o.titulo)+'</h2>';
@@ -915,7 +923,7 @@ function renderInfo(){
   var mais='';
   if(o.inclui&&o.inclui.length) mais+='<p class="mi-sec">O que inclui</p><ul class="inclui">'+o.inclui.map(function(i){return '<li>'+esc(i)+'</li>'}).join('')+'</ul>';
   if(o.naoInclui&&o.naoInclui.length) mais+='<p class="mi-sec">Não inclui</p><ul class="inclui nao">'+o.naoInclui.map(function(i){return '<li>'+esc(i)+'</li>'}).join('')+'</ul>';
-  if(o.preco) mais+='<div class="preco"><small>'+esc(o.precoLabel||'A partir de')+'</small><strong>'+esc(o.preco)+'</strong>'+(o.parcelamento?'<span>'+esc(o.parcelamento)+'</span>':'')+'</div>';
+  if(o.preco) mais+='<div class="preco"><small>'+esc(o.precoLabel||'Por pessoa')+'</small><em class="apd">a partir de</em><strong>'+esc(o.preco)+'</strong>'+(o.parcelamento?'<span>'+esc(o.parcelamento)+'</span>':'')+'</div>';
   if(o.aviso) mais+='<p class="aviso">'+esc(o.aviso)+'</p>';
   if(mais){
     var aberto = matchMedia('(min-width:1021px)').matches;
@@ -945,7 +953,7 @@ function render(focus){
             : q.title;
   h += '<div class="slide'+(dir==='back'?' back':'')+'"><h4 id="qTitle" tabindex="-1">'+esc(title)+(q.optional?'':' <span class="req" aria-hidden="true">*</span>')+'</h4>';
   if(q.hint) h += '<p class="hint">'+esc(q.hint)+'</p>';
-  if(q.ref && oferta.preco) h += '<p class="ref">Valor de referência: <b>'+esc(oferta.preco)+'</b>'+(oferta.precoLabel?' ('+esc(oferta.precoLabel.toLowerCase())+')':'')+(oferta.parcelamento?' · '+esc(oferta.parcelamento):'')+'</p>';
+  if(q.ref && oferta.preco) h += '<p class="ref">Valor de referência: a partir de <b>'+esc(oferta.preco)+'</b>'+(oferta.precoLabel?' ('+esc(oferta.precoLabel.toLowerCase())+')':'')+(oferta.parcelamento?' · '+esc(oferta.parcelamento):'')+'</p>';
   if(q.type==='choice' || q.type==='kids'){
     h += '<div class="opts" role="radiogroup" aria-labelledby="qTitle">';
     q.opts.forEach(function(o,i){
@@ -1031,7 +1039,8 @@ function next(){
   collect();
   if(!validate()) return;
   save();
-  if(!iniciou){ iniciou=true; track('InitiateCheckout','inicio_formulario',{oferta:oferta.id}); }
+  if(!iniciou){ iniciou=true; track('InitiateCheckout','inicio_formulario',evp(oferta)); }
+  var st=steps(); track('EtapaFormulario','etapa_formulario',evp(oferta,{etapa:idx+1,total_etapas:st.length,pergunta:st[idx]}));
   if(idx>=steps().length-1) return finish();
   idx++; dir='fwd'; render();
   if(matchMedia('(max-width:1020px)').matches) $('.m-form').scrollIntoView({block:'start'});
@@ -1065,10 +1074,11 @@ function openForm(id, opts){
   $('.m-panel').scrollTop=0;
   setTimeout(function(){ var f=$('input:not([type=checkbox])',body); (f||$('#qTitle')).focus({preventScroll:true}); },50);
   if(!opts.fromUrl) history.pushState({m4u:o.id}, '', urlFor(o.id));
-  track('ViewContent','abrir_formulario',{oferta:o.id});
+  track('ViewContent','abrir_formulario',evp(o));
 }
 function hideForm(){
   if(!modalOpen) return;
+  if(!finalizado && oferta) track('FechouFormulario','fechar_formulario',evp(oferta,{etapa:idx+1,total_etapas:steps().length}));
   modal.classList.remove('on'); modal.setAttribute('aria-hidden','true');
   document.documentElement.style.overflow='';
   modalOpen=false;
@@ -1166,7 +1176,7 @@ function finish(){
   var done=function(){ success(lead); };
   var t=setTimeout(done,8000);           // não prende a pessoa: segue para o WhatsApp e o reenvio continua em segundo plano
   post(lead).catch(function(){}).then(function(){ clearTimeout(t); done(); });
-  track('Lead','generate_lead',{oferta:lead.oferta_id,classificacao:cls});
+  track('Lead','generate_lead',evp(o,{classificacao:cls}));
 }
 
 function waLink(lead){
@@ -1197,7 +1207,7 @@ function success(lead){
   '</div>';
   $('#qTitle').focus({preventScroll:true});
   var wa=$('#waBtn');
-  if(wa) wa.addEventListener('click',function(){ track('Contact','clique_whatsapp',{oferta:lead.oferta_id}); });
+  if(wa) wa.addEventListener('click',function(){ track('Contact','clique_whatsapp',evp(oferta,{classificacao:lead.classificacao})); });
 }
 
 /* ---------- chegada por link direto (?oferta=… ou ?destino=…) ---------- */
